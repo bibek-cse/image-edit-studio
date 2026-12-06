@@ -4,6 +4,17 @@
 
 A free web app for image + text → image editing with open-weight models. Upload an image, write a prompt, pick one or more models, and download the results.
 
+## ✎ Manual Studio (`studio.html`)
+
+🔗 https://bibek-cse.github.io/image-edit-studio/studio.html
+
+A manual editor that runs entirely in the browser, with no AI and no uploads. Click to upload one or more images and the editor opens.
+
+1. **Adjust**: brightness, contrast, saturation, gamma, warmth, sharpen, blur, edge-preserving smoothness, beauty (skin smoothing), noise, JPEG quality and re-compression. Apply to the whole image or to a selection only.
+2. **Crop & replace**: select any region (drag, or type X/Y/W/H, which stays the same across images). Erase it by filling from its surroundings, import another image into it (e.g. a new signature: *Remove white background* + *Multiply*), copy a region as a movable layer, crop, or save the region. Every edit is also drawn into a **ground-truth manipulation mask**.
+3. **Capture** (unconstrained acquisition): Digital original, Mobile capture, Print and scan, Screenshot, Screen recapture (moiré), Perspective variation (yaw/pitch/roll), Light and glare, Partial occlusion, JPEG compression, Motion blur, Low resolution. Conditions combine, every value can be fine-tuned, and 🎲 *Randomise* draws seeded values inside each condition's range.
+4. **Save**: JPG/JPEG, PNG, PDF or WebP, with a size limit (under 5 MB, 1 MB, 200 KB … or custom). Quality is lowered first, then resolution. Optionally save the warped mask and a JSON of every setting. **Batch** exports the whole queue (N random variants per image) as a ZIP with `masks/` and `manifest.json`.
+
 ## Models
 
 | Model | License |
@@ -35,7 +46,10 @@ Out of quota? Click **Open in Colab** to run SDXL editing on your own free Colab
 ## Files
 
 ```
-index.html             page layout
+index.html             page layout (AI editing)
+studio.html            Manual Studio page
+studio.js              Manual Studio: adjustments, region replace, capture simulation, export
+studio.css             Manual Studio styling
 style.css              styling
 app.js                 UI, sign-in, Hugging Face calls
 engine.js              maps inputs to each Space's API
