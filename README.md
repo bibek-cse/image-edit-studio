@@ -4,11 +4,11 @@
 
 A free web app for image + text → image editing with open-weight models. Upload an image, write a prompt, pick one or more models, and download the results.
 
-## ✎ Image Editing (`studio.html`)
+## ✎ Image Editing (home page)
 
 Use the **Image Editing | AI Generation** switch at the top of either page to move between the manual editor and the AI (prompt-based) page.
 
-🔗 https://bibek-cse.github.io/image-edit-studio/studio.html
+🔗 https://bibek-cse.github.io/image-edit-studio/ (opens first)  ·  AI Generation: https://bibek-cse.github.io/image-edit-studio/ai.html
 
 The **Image Editing** page is a manual editor that runs entirely in the browser, with no AI and no uploads. Click to upload one or more images and the editor opens.
 
@@ -41,15 +41,16 @@ Out of quota? Click **Open in Colab** to run SDXL editing on your own free Colab
 ## Enable "Sign in with Hugging Face" (one-time)
 
 1. Go to <https://huggingface.co/settings/connected-applications> and create a new OAuth app.
-2. Homepage URL and Redirect URL: `https://bibek-cse.github.io/image-edit-studio/`
+2. Homepage URL: `https://bibek-cse.github.io/image-edit-studio/` · Redirect URL: `https://bibek-cse.github.io/image-edit-studio/ai.html`
 3. Scopes: `openid`, `profile`, `read-repos`, `inference-api`
 4. Copy the **Client ID** into `hfOAuthClientId` in `config.js` and push. The Client ID is public, so it's safe to commit. Never commit the client secret or any token.
 
 ## Files
 
 ```
-index.html             page layout (AI editing)
-studio.html            Image Editing page (manual editor)
+index.html             Image Editing page (manual editor, home page)
+ai.html                AI Generation page (prompt-based models)
+studio.html            redirect to index.html (old link)
 studio.js              Image Editing: adjustments, region replace, capture simulation, export
 studio.css             Image Editing styling
 style.css              styling
