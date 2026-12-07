@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// Manual Studio — client-side manual editor (no server, no AI)
+// Image Editing — client-side manual editor (no server, no AI)
 //   1. Adjust          brightness, contrast, blur, JPEG, beauty, smoothness …
 //   2. Crop & replace  select a region, erase it, paste another image (e.g. a
 //                      signature) as a movable layer, crop; edits go into a
