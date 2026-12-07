@@ -1102,9 +1102,9 @@ overlay.addEventListener("pointermove", (e) => {
 overlay.addEventListener("pointerup", () => {
   if (!drag) return;
   // a tap (no movement) inside the selection on the replace tab opens the signature pad
-  if (drag.target === "sel" && drag.mode === "move" && state.tab === "replace" && !state.layer &&
+  if (drag.target === "sel" && drag.mode === "move" && !state.layer &&
       Math.abs(state.sel.x - drag.o.x) < 1 && Math.abs(state.sel.y - drag.o.y) < 1) {
-    drag = null; openPad(); return;
+    drag = null; if (state.tab !== "replace") setTab("replace"); openPad(); return;
   }
   if (drag.target === "sel") {
     state.sel = state.sel && state.sel.w > 3 && state.sel.h > 3 ? clipSel(state.sel) : null;
@@ -1133,7 +1133,7 @@ document.addEventListener("keydown", (e) => {
   }
   if (e.key === "Enter" && state.layer && state.tab === "replace") { e.preventDefault(); commitLayer(); }
   // D = draw a signature into the current selection
-  if ((e.key === "d" || e.key === "D") && !e.ctrlKey && !e.metaKey && !e.altKey && state.sel && editTabs()) {
+  if ((e.key === "d" || e.key === "D") && !e.ctrlKey && !e.metaKey && !e.altKey && editTabs()) {
     e.preventDefault();
     if (state.tab !== "replace") setTab("replace");
     openPad();
@@ -1288,12 +1288,20 @@ function holdButton(btn, key) {
 }
 $("#undoBtn").onclick = undo; $("#redoBtn").onclick = redo;
 
+// ---- default signature box
+// IndicDocID cards (1216 x 874): signature area at x 42, y 679, w 322, h 96.
+// Stored as fractions of the image so it scales to any resolution; can be changed from the UI.
+const SIGBOX_DEFAULT = { x: 42 / 1216, y: 679 / 874, w: 322 / 1216, h: 96 / 874 };
+const sigBoxFrac = () => LS.get("ies.sigbox") || SIGBOX_DEFAULT;
+function sigBoxFor(W, H) { const f = sigBoxFrac(); return { x: f.x * W, y: f.y * H, w: f.w * W, h: f.h * H }; }
+function selectSigBox() { if (!state.base) return; state.sel = clipSel(sigBoxFor(state.base.width, state.base.height)); syncSelInputs(); drawOverlay(); setStatus(); }
+
 // ---- draw signature pad
 const dlg = $("#drawDlg"), pad = $("#pad");
 const padState = { strokes: [], cur: null, ink: "#1b2a7a", rect: null };
 function openPad() {
   if (!state.base) return;
-  if (!state.sel) return toast("Select the signature box first (drag on the image), then tap inside it.");
+  if (!state.sel) selectSigBox(); // no selection: use the default signature box
   if (state.layer) return toast("Apply or discard the current layer first.");
   const r = clipSel(state.sel); padState.rect = r;
   const aspect = clamp(r.w / r.h, 1.2, 8);
@@ -1372,6 +1380,14 @@ $("#padUndo").onclick = () => { padState.strokes.pop(); drawPad(); };
 $("#padClear").onclick = () => { padState.strokes = []; drawPad(); };
 $("#padCancel").onclick = () => dlg.close();
 $("#drawBtn").onclick = openPad;
+$("#sigBoxBtn").onclick = () => { selectSigBox(); toast("Signature box selected. Tap inside it or press D to draw."); };
+$("#sigBoxSave").onclick = () => {
+  if (!state.sel || !state.base) return toast("Select a region first.");
+  const W = state.base.width, H = state.base.height, r = state.sel;
+  LS.set("ies.sigbox", { x: r.x / W, y: r.y / H, w: r.w / W, h: r.h / H });
+  toast(`Default signature box saved: ${Math.round(r.x)}, ${Math.round(r.y)}, ${Math.round(r.w)} × ${Math.round(r.h)} (scales with image size).`);
+};
+$("#sigBoxReset").onclick = () => { try { localStorage.removeItem("ies.sigbox"); } catch {} selectSigBox(); toast("Default signature box reset to 42, 679, 322 × 96 (for 1216 × 874 cards)."); };
 // remember the pad options (default: draw on top, keep the original box untouched)
 // remember the pad options in this browser
 for (const id of ["drawFit", "drawMode", "padPaper"]) {
@@ -1526,6 +1542,7 @@ function stashCurrent() {
 async function openItem(i) {
   if (i === state.cur) return;
   stashCurrent();
+  const prevW = state.base?.width, prevH = state.base?.height;
   const it = state.queue[i]; state.cur = i;
   try {
     const orig = it.orig || (await blobToCanvas(it.file));
@@ -1536,7 +1553,13 @@ async function openItem(i) {
   } catch (e) { toast(`Could not open ${it.name}: ${e.message}`); return; }
   state.undo = []; state.redo = []; updateHistBtns();
   state.basePrev = null; state.layer = null; $("#layerPanel").hidden = true;
+  if (state.sel && prevW && (prevW !== state.base.width || prevH !== state.base.height)) {
+    // same place on a card of another resolution: scale the selection
+    const kx = state.base.width / prevW, ky = state.base.height / prevH, r = state.sel;
+    state.sel = { x: r.x * kx, y: r.y * ky, w: r.w * kx, h: r.h * ky };
+  }
   if (state.sel) state.sel = clipSel(state.sel);
+  else state.sel = clipSel(sigBoxFor(state.base.width, state.base.height)); // default: the signature box
   view.width = 0; state.fnameDirty = false;
   renderQueue(); syncSelInputs(); updateFname();
   await render();

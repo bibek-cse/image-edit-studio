@@ -131,7 +131,12 @@
           <label>Texture noise <input id="fillNoise" type="range" min="0" max="2" step="0.05" value="1" /></label>
         </div>
         <input id="importInput" type="file" accept="image/*" hidden />
-        <p class="hint">Tip: select the signature box, then <strong>tap inside it</strong> or press <kbd>D</kbd> to draw a replacement signature.</p>
+        <p class="hint">The <strong>signature box</strong> is selected automatically on every card (42, 679, 322 × 96 on a 1216 × 874 card, scaled for other sizes). <strong>Tap inside it</strong> or press <kbd>D</kbd> to draw a replacement signature that fills the box.</p>
+        <div class="btnrow">
+          <button id="sigBoxBtn" class="ghost small" type="button">Select signature box</button>
+          <button id="sigBoxSave" class="ghost small" type="button" title="Use the current selection as the default signature box for every card">Save selection as default box</button>
+          <button id="sigBoxReset" class="ghost small" type="button">Reset default box</button>
+        </div>
 
         <div id="layerPanel" class="layerpanel" hidden>
           <h3>Floating layer <span class="opt">drag to move · corners to resize · arrow keys nudge</span></h3>
