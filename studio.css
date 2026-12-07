@@ -132,6 +132,8 @@ details.grp summary .dot { display: inline-block; width: 7px; height: 7px; borde
 .drawhead h3 { margin: 0; font-size: 1rem; }
 .padwrap { position: relative; border: 1px dashed var(--line); border-radius: 10px; background: var(--paper, #f4f1ec); overflow: hidden; }
 .padmode { margin: 2px 0 0; }
+.inline-sel { width: auto; display: inline-block; margin: 0 4px; padding: 3px 6px; font-size: .78rem; }
+.padwrap { background-size: 100% 100%; }
 .padmode select { margin-top: 2px; font-size: .8rem; padding: 4px 6px; }
 #pad { display: block; width: 100%; height: auto; touch-action: none; cursor: crosshair; }
 .padline { position: absolute; left: 6%; right: 6%; bottom: 22%; border-bottom: 1px solid rgba(0,0,0,.12); pointer-events: none; }

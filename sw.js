@@ -5,14 +5,14 @@
 //  - cache-first for versioned CDN libraries (JSZip) so batch ZIP works offline
 //  - receives images shared from other apps (Android / ChromeOS share sheet)
 // ---------------------------------------------------------------------------
-const VERSION = "v2";
+const VERSION = "v3";
 const CORE = `core-${VERSION}`;
 const LIBS = `libs-${VERSION}`;
 const INBOX = "share-inbox";
 const CORE_FILES = [
   "./", "index.html", "studio.js", "studio.css", "style.css", "common.js",
   "ai.html", "app.js", "engine.js", "models.js", "config.js",
-  "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png",
+  "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "assets/sigbox-blank.png",
 ];
 
 self.addEventListener("install", (e) => {
