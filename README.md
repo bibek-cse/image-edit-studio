@@ -4,11 +4,11 @@
 
 A free web app for image + text → image editing with open-weight models. Upload an image, write a prompt, pick one or more models, and download the results.
 
-## ✎ Image Editing (`studio.html`)
+## ✎ AI Generation (`studio.html`)
 
 🔗 https://bibek-cse.github.io/image-edit-studio/studio.html
 
-The **Image Editing** page is a manual editor that runs entirely in the browser, with no AI and no uploads. Click to upload one or more images and the editor opens.
+The **AI Generation** page is a manual editor that runs entirely in the browser, with no AI and no uploads. Click to upload one or more images and the editor opens.
 
 1. **Adjust**: brightness, contrast, saturation, gamma, warmth, sharpen, blur, edge-preserving smoothness, beauty (skin smoothing), noise, JPEG quality and re-compression. Apply to the whole image or to a selection only.
 2. **Crop & replace**: select any region (drag, or type X/Y/W/H, which stays the same across images). Erase it by filling from its surroundings, import another image into it (e.g. a new signature: *Remove white background* + *Multiply*), **draw a new signature by hand** (tap inside the selected box to open a drawing pad; mouse, finger or stylus, pick an ink colour, and the old signature is erased automatically), copy a region as a movable layer, crop, or save the region. Every edit is also drawn into a **ground-truth manipulation mask**.
@@ -47,9 +47,9 @@ Out of quota? Click **Open in Colab** to run SDXL editing on your own free Colab
 
 ```
 index.html             page layout (AI editing)
-studio.html            Image Editing page (manual editor)
-studio.js              Image Editing: adjustments, region replace, capture simulation, export
-studio.css             Image Editing styling
+studio.html            AI Generation page (manual editor)
+studio.js              AI Generation: adjustments, region replace, capture simulation, export
+studio.css             AI Generation styling
 style.css              styling
 app.js                 UI, sign-in, Hugging Face calls
 engine.js              maps inputs to each Space's API
