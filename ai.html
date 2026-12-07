@@ -5,6 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>AI Generation — Qwen · FLUX Kontext · FireRed · SDXL</title>
   <meta name="description" content="Upload an image, write a prompt, pick open-weight models (Qwen-Image-Edit, FLUX.1 Kontext, FireRed, SDXL) and download the results. Runs on free Hugging Face Spaces." />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <meta name="theme-color" content="#e8590c" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Image Editing" />
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <link rel="stylesheet" href="style.css" />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23e8590c'/><path d='M8 22l5-7 4 5 3-4 4 6z' fill='white'/><circle cx='21' cy='11' r='2.5' fill='white'/></svg>" />
 </head>
@@ -22,6 +28,7 @@
         <a href="./">✎ Image Editing</a>
         <a href="ai.html" class="on" aria-current="page">✨ AI Generation</a>
       </nav>
+      <button id="installBtn" class="ghost install" type="button" hidden title="Install as an app: open downloaded images straight into the editor">⤓ Install app</button>
       <button id="themeBtn" class="ghost" type="button" title="Toggle light/dark">◑ Theme</button>
       <a class="ghost" id="repoLink" href="#" target="_blank" rel="noopener">GitHub</a>
     </div>

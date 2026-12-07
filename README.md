@@ -17,6 +17,18 @@ The **Image Editing** page is a manual editor that runs entirely in the browser,
 3. **Capture** (unconstrained acquisition): Digital original, Mobile capture, Print and scan, Screenshot, Screen recapture (moiré), Perspective variation (yaw/pitch/roll), Light and glare, Partial occlusion, JPEG compression, Motion blur, Low resolution. Conditions combine, every value can be fine-tuned, and 🎲 *Randomise* draws seeded values inside each condition's range.
 4. **Save**: JPG/JPEG, PNG, PDF or WebP, with a size limit (under 5 MB, 1 MB, 200 KB … or custom). Quality is lowered first, then resolution. Optionally save the warped mask and a JSON of every setting. **Batch** exports the whole queue (N random variants per image) as a ZIP with `masks/` and `manifest.json`.
 
+## 📲 Install it as an app (desktop, tablet, phone)
+
+Install the site once, and downloaded images open straight into **Image Editing**.
+
+| Device | Install | Open an image in it |
+|---|---|---|
+| **Windows / macOS / Linux / ChromeOS** (Chrome or Edge) | Click **⤓ Install app** at the top of the page (or the install icon in the address bar) | Right-click any image → **Open with → Image Editing**. To make it the default: *Open with → Choose another app → Image Editing → Always*. Double-clicking also works once it's the default |
+| **Android tablet / phone** (Chrome) | **⤓ Install app**, or menu ⋮ → *Install app* | In Gallery, Files or Downloads: **Share → Image Editing** |
+| **iPad / iPhone** (Safari) | Share → **Add to Home Screen** | Open the app, tap the upload box, and pick from Photos or Files. iOS doesn't let web apps appear in "Open with" |
+
+Everything still runs on your device: opened and shared images are never uploaded. Once installed, the editor also works offline.
+
 ## Models
 
 | Model | License |
@@ -49,6 +61,10 @@ Out of quota? Click **Open in Colab** to run SDXL editing on your own free Colab
 
 ```
 index.html             Image Editing page (manual editor, home page)
+common.js              shared helpers: theme, storage, install button, service worker
+sw.js                  service worker: offline cache, receives shared images
+manifest.webmanifest   app manifest: install, "Open with" for images, share target
+icons/                 app icons
 ai.html                AI Generation page (prompt-based models)
 studio.html            redirect to index.html (old link)
 studio.js              Image Editing: adjustments, region replace, capture simulation, export

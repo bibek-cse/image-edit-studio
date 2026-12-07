@@ -1,17 +1,16 @@
 // ---------------------------------------------------------------------------
-// Open Image Edit Studio — UI + Hugging Face Spaces calls (client-side only)
+// AI Generation — UI + Hugging Face Spaces calls (client-side only)
 // ---------------------------------------------------------------------------
-import { Client, handle_file } from "https://cdn.jsdelivr.net/npm/@gradio/client@2/dist/index.min.js";
+import { $, $$, LS } from "./common.js";
 import { MODELS } from "./models.js";
 import { CONFIG } from "./config.js";
 import { pickEndpoint, buildPayload, extractImageUrls } from "./engine.js";
 
-const $ = (s, r = document) => r.querySelector(s);
-const LS = {
-  get: (k, d = null) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
-  set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
-  del: (k) => { try { localStorage.removeItem(k); } catch {} },
-};
+// The Gradio client is large: load it only when it is needed (warm it up when
+// the user starts preparing a run), so the page itself renders instantly.
+const GRADIO_URL = "https://cdn.jsdelivr.net/npm/@gradio/client@2/dist/index.min.js";
+let gradioP = null;
+const gradio = () => (gradioP ||= import(GRADIO_URL).catch((e) => { gradioP = null; throw new Error("Could not load the Gradio client: " + e.message); }));
 const MAX_IMAGES = 3;
 const CONNECT_TIMEOUT_MS = 180_000;
 
@@ -22,16 +21,6 @@ const state = {
   clients: new Map(),        // spaceId -> { client, endpoint } (cached per token)
   results: [],               // [{ model, blob, url, filename }]
   jobs: new Map(),           // card -> submission
-};
-
-// ---------------------------------------------------------------- theme
-const savedTheme = LS.get("ies.theme");
-if (savedTheme) document.documentElement.dataset.theme = savedTheme;
-else if (matchMedia("(prefers-color-scheme: dark)").matches) document.documentElement.dataset.theme = "dark";
-$("#themeBtn").onclick = () => {
-  const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
-  document.documentElement.dataset.theme = t;
-  LS.set("ies.theme", t);
 };
 
 // ---------------------------------------------------------------- repo link
@@ -247,11 +236,12 @@ window.addEventListener("paste", (e) => {
 async function addFiles(list) {
   for (const f of [...list].filter((f) => f.type.startsWith("image/"))) {
     if (state.files.length >= MAX_IMAGES) break;
-    const bmp = await createImageBitmap(f).catch(() => null);
+    const bmp = await createImageBitmap(f, { imageOrientation: "from-image" }).catch(() => null);
     state.files.push({ blob: f, url: URL.createObjectURL(f), name: f.name, w: bmp?.width, h: bmp?.height });
     bmp?.close?.();
   }
   renderThumbs();
+  if (state.files.length) gradio().catch(() => {});
 }
 function renderThumbs() {
   const t = $("#thumbs");
@@ -275,7 +265,7 @@ function renderThumbs() {
 async function prepareBlob(f) {
   if (!$("#resizeChk").checked) return f.blob;
   const max = Math.max(256, Math.min(2048, Number($("#maxSide").value) || 1024));
-  const bmp = await createImageBitmap(f.blob);
+  const bmp = await createImageBitmap(f.blob, { imageOrientation: "from-image" });
   const scale = Math.min(1, max / Math.max(bmp.width, bmp.height));
   if (scale === 1 && f.blob.size < 8e6) { bmp.close?.(); return f.blob; }
   // keep dimensions multiple of 16 (most DiT / UNet models prefer it)
@@ -303,6 +293,7 @@ async function connectModel(model, ui) {
     ui.status(`Connecting to ${space}…`);
     ui.space(space);
     try {
+      const { Client } = await gradio();
       const client = await withTimeout(
         Client.connect(space, {
           token: getToken(),
@@ -386,6 +377,7 @@ async function runModel(model, images, input, ui) {
   ui.space(space);
 
   const usable = model.multiImage ? images : images.slice(0, 1);
+  const { handle_file } = await gradio();
   const refs = usable.map((b) => handle_file(b));
   const { payload, mapping } = buildPayload(endpoint.info, { ...input, images: refs });
   ui.debug({ space, endpoint: endpoint.name, mapping });
@@ -508,6 +500,7 @@ runBtn.onclick = async () => {
   runBtn.textContent = "Generate";
 };
 
+$("#prompt").addEventListener("focus", () => gradio().catch(() => {}), { once: true });
 // Ctrl/⌘+Enter to run
 $("#prompt").addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") runBtn.click(); });
 
@@ -535,6 +528,7 @@ $("#zipBtn").onclick = async () => {
   }
 };
 $("#clearBtn").onclick = () => {
+  $$(".out a.dl").forEach((a) => a.href.startsWith("blob:") && URL.revokeObjectURL(a.href));
   for (const job of state.jobs.values()) try { job.cancel(); } catch {}
   state.jobs.clear();
   state.results = [];

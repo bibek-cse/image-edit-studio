@@ -9,24 +9,10 @@
 //   4. Save            JPG, PNG, PDF, WebP under a file-size limit; batch ZIP
 // ---------------------------------------------------------------------------
 
-const $ = (s, r = document) => r.querySelector(s);
-const $$ = (s, r = document) => [...r.querySelectorAll(s)];
-const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-const LS = {
-  get: (k, d = null) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
-  set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
-};
-const DEG = Math.PI / 180;
+import { $, $$, LS } from "./common.js";
 
-// ---------------------------------------------------------------- theme
-const savedTheme = LS.get("ies.theme");
-if (savedTheme) document.documentElement.dataset.theme = savedTheme;
-else if (matchMedia("(prefers-color-scheme: dark)").matches) document.documentElement.dataset.theme = "dark";
-$("#themeBtn").onclick = () => {
-  const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
-  document.documentElement.dataset.theme = t;
-  LS.set("ies.theme", t);
-};
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const DEG = Math.PI / 180;
 
 // =========================================================================
 // Parameter schemas
@@ -205,7 +191,7 @@ function encode(c, type, q) {
   return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error("Encoding failed (image too large for this browser?)"))), type, q));
 }
 async function blobToCanvas(b) {
-  const bmp = await createImageBitmap(b);
+  const bmp = await createImageBitmap(b, { imageOrientation: "from-image" }).catch(() => createImageBitmap(b));
   const c = mk(bmp.width, bmp.height); c.getContext("2d").drawImage(bmp, 0, 0); bmp.close?.(); return c;
 }
 async function jpegRound(c, q, n) { for (let i = 0; i < n; i++) c = await blobToCanvas(await encode(c, "image/jpeg", q)); return c; }
@@ -513,7 +499,23 @@ function projectCorners(W, H, a, OW, OH) {
   });
 }
 
+let bgCache = { key: "", canvas: null };
 function makeBackground(OW, OH, a, s, quad) {
+  const key = [OW, OH, a.bg, a.bg === "custom" ? a.bgColor : "", a.bg === "image" ? state.bgImageId : "", a.seed, s.toFixed(4)].join("|");
+  if (bgCache.key !== key) bgCache = { key, canvas: bgTexture(OW, OH, a, s) };
+  const c = clone(bgCache.canvas), x = c.getContext("2d");
+  if (a.castShadow > 0) {
+    const sc = 0.125, sh = mk(OW * sc, OH * sc), sx = sh.getContext("2d");
+    const ox = OW * 0.012, oy = OH * 0.022;
+    sx.fillStyle = "#000"; sx.beginPath();
+    quad.forEach(([u, v], i) => (i ? sx.lineTo((u + ox) * sc, (v + oy) * sc) : sx.moveTo((u + ox) * sc, (v + oy) * sc)));
+    sx.closePath(); sx.fill();
+    blurCanvas(sh, Math.max(OW, OH) * 0.012 * sc);
+    x.globalAlpha = (a.castShadow / 100) * 0.75; x.drawImage(sh, 0, 0, OW, OH); x.globalAlpha = 1;
+  }
+  return c;
+}
+function bgTexture(OW, OH, a, s) {
   const c = mk(OW, OH), x = ctx2(c);
   const rng = rngFor(a.seed, 31);
   if (a.bg === "image" && state.bgImage) {
@@ -540,15 +542,6 @@ function makeBackground(OW, OH, a, s, quad) {
       d[i] = base[0] * k; d[i + 1] = base[1] * k; d[i + 2] = base[2] * k; d[i + 3] = 255;
     }
     x.putImageData(img, 0, 0);
-  }
-  if (a.castShadow > 0) {
-    const sc = 0.125, sh = mk(OW * sc, OH * sc), sx = sh.getContext("2d");
-    const ox = OW * 0.012, oy = OH * 0.022;
-    sx.fillStyle = "#000"; sx.beginPath();
-    quad.forEach(([u, v], i) => (i ? sx.lineTo((u + ox) * sc, (v + oy) * sc) : sx.moveTo((u + ox) * sc, (v + oy) * sc)));
-    sx.closePath(); sx.fill();
-    blurCanvas(sh, Math.max(OW, OH) * 0.012 * sc);
-    x.globalAlpha = (a.castShadow / 100) * 0.75; x.drawImage(sh, 0, 0, OW, OH); x.globalAlpha = 1;
   }
   return c;
 }
@@ -915,8 +908,10 @@ async function render() {
   }
   const tab = state.tab;
   if (tab === "replace") {
-    const c = clone(state.base); drawLayer(c.getContext("2d"), 1);
-    blit(c); state.lastOut = { w: c.width, h: c.height }; drawOverlay(); setStatus(); return;
+    const B = state.base;
+    if (view.width !== B.width || view.height !== B.height) { view.width = B.width; view.height = B.height; layoutWrap(); }
+    const vx = view.getContext("2d"); vx.clearRect(0, 0, B.width, B.height); vx.drawImage(B, 0, 0); drawLayer(vx, 1);
+    state.lastOut = { w: B.width, h: B.height }; drawOverlay(); setStatus(); return;
   }
   $("#busy").hidden = false;
   try {
@@ -1093,7 +1088,7 @@ document.addEventListener("keydown", (e) => {
     t.x += mv[0]; t.y += mv[1];
     if (t === state.sel) { syncSelInputs(); drawOverlay(); } else render();
   }
-  if (e.key === "Enter" && state.layer && state.tab === "replace") commitLayer();
+  if (e.key === "Enter" && state.layer && state.tab === "replace") { e.preventDefault(); commitLayer(); }
   if (e.key === "Escape") { if (state.layer) discardLayer(); else { state.sel = null; syncSelInputs(); drawOverlay(); } }
 });
 
@@ -1338,6 +1333,7 @@ $("#padUse").onclick = () => {
   const soft = Number($("#penSoft").value) / 100;
   if (soft > 0) blurCanvas(out, (0.3 + soft * 1.2) * (out.width / box.w));
   dlg.close();
+  document.activeElement?.blur(); // focus would return to "Draw signature…", and Enter would reopen the pad
   if ($("#drawErase").checked) {
     pushHistory(); eraseFill(r, Number($("#fillNoise").value), null); markMask(r);
     state.log.push({ op: "erase", rect: r }); state.basePrev = null;
@@ -1371,7 +1367,7 @@ function onAcqChange(k) {
 }
 $("#bgInput").onchange = async (e) => {
   const f = e.target.files[0]; e.target.value = ""; if (!f) return;
-  state.bgImage = await blobToCanvas(f); state.acq.bg = "image"; syncAcqUI(); render();
+  state.bgImage = await blobToCanvas(f); state.bgImageId = (state.bgImageId || 0) + 1; state.acq.bg = "image"; syncAcqUI(); render();
 };
 function markGroups() {
   $$("#acqGroups details").forEach((d) => {
@@ -1665,6 +1661,34 @@ $("#batchBtn").onclick = async () => {
   } catch (e) { console.error(e); msg.className = "msg bad"; msg.textContent = "Batch failed: " + e.message; }
   finally { btn.disabled = false; }
 };
+
+// =========================================================================
+// Installed app: files opened with the app, or shared to it
+// =========================================================================
+if ("launchQueue" in window) {
+  window.launchQueue.setConsumer(async (params) => {
+    if (!params.files?.length) return;
+    const files = await Promise.all(params.files.map((h) => h.getFile()));
+    const before = state.queue.length;
+    await addFiles(files);
+    if (state.cur !== before && state.queue[before]) await openItem(before); // jump to the newly opened image
+  });
+}
+(async () => {
+  const q = new URLSearchParams(location.search);
+  if (!q.has("shared") || !("caches" in window)) return;
+  history.replaceState(null, "", location.pathname);
+  try {
+    const inbox = await caches.open("share-inbox"), keys = await inbox.keys(), files = [];
+    for (const k of keys) {
+      const r = await inbox.match(k);
+      const name = decodeURIComponent(r.headers.get("X-File-Name") || "shared.png");
+      files.push(new File([await r.blob()], name, { type: r.headers.get("Content-Type") || "image/png" }));
+      await inbox.delete(k);
+    }
+    if (files.length) await addFiles(files); else toast("Nothing was received from the share.");
+  } catch (e) { console.warn("share inbox", e); }
+})();
 
 // initial UI state
 syncAcqUI();

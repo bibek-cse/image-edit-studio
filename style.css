@@ -258,3 +258,4 @@ button, .ghost {
 .pageswitch a:hover { color: var(--ink); }
 .pageswitch a.on { background: var(--accent); color: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.15); pointer-events: none; }
 @media (max-width: 640px) { .topbar { flex-wrap: wrap; gap: 10px; } .pageswitch a { padding: 5px 10px; font-size: .8rem; } }
+.ghost.install { border-color: var(--accent); color: var(--accent); font-weight: 600; }
