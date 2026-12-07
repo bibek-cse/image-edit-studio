@@ -1536,7 +1536,7 @@ function setTab(t) {
   $$(".tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
   $$(".pane").forEach((p) => (p.hidden = p.dataset.pane !== t));
   overlay.style.pointerEvents = editTabs() ? "auto" : "none";
-  if (t === "export") updateFname();
+  if (t === "export") { updateFname(); syncReplaceUI(); }
   render();
 }
 
@@ -1544,11 +1544,11 @@ function setTab(t) {
 // Loading images / queue
 // =========================================================================
 let qid = 0;
-async function addFiles(files) {
-  const imgs = [...files].filter((f) => f.type.startsWith("image/"));
+async function addFiles(files, handles = []) {
+  const imgs = [...files].map((f, i) => ({ f, h: handles[i] || null })).filter(({ f }) => f.type.startsWith("image/"));
   if (!imgs.length) return;
   const first = state.queue.length;
-  imgs.forEach((f) => state.queue.push({ id: ++qid, name: f.name, file: f, url: URL.createObjectURL(f), edited: false }));
+  imgs.forEach(({ f, h }) => state.queue.push({ id: ++qid, name: f.name, file: f, handle: h, url: URL.createObjectURL(f), edited: false }));
   $("#landing").hidden = true; $("#editor").hidden = false;
   renderQueue();
   if (state.cur < 0) await openItem(first);
@@ -1580,7 +1580,7 @@ async function openItem(i) {
   if (state.sel) state.sel = clipSel(state.sel);
   else state.sel = clipSel(sigBoxFor(state.base.width, state.base.height)); // default: the signature box
   view.width = 0; state.fnameDirty = false;
-  renderQueue(); syncSelInputs(); updateFname();
+  renderQueue(); syncSelInputs(); updateFname(); syncReplaceUI();
   await render();
 }
 function renderQueue() {
@@ -1601,13 +1601,28 @@ function closeAll() {
 $("#closeBtn").onclick = () => { if (state.queue.some((i) => i.edited) && !confirm("Close all images? Unsaved edits will be lost.")) return; closeAll(); };
 
 const drop = $("#drop"), fileInput = $("#fileInput");
-drop.onclick = () => fileInput.click();
-drop.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fileInput.click(); } };
+// Chrome / Edge: open through the file picker so the original file can be replaced on save
+async function pickFiles() {
+  if (!window.showOpenFilePicker) return fileInput.click();
+  try {
+    const hs = await window.showOpenFilePicker({ multiple: true, types: [{ description: "Images", accept: { "image/*": [".png", ".jpg", ".jpeg", ".jfif", ".webp", ".gif", ".bmp", ".avif"] } }] });
+    await addFiles(await Promise.all(hs.map((h) => h.getFile())), hs);
+  } catch (e) { if (e.name !== "AbortError") fileInput.click(); }
+}
+drop.onclick = pickFiles;
+drop.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pickFiles(); } };
 fileInput.onchange = () => { addFiles(fileInput.files); fileInput.value = ""; };
-$("#addBtn").onclick = () => fileInput.click();
+$("#addBtn").onclick = pickFiles;
 ["dragenter", "dragover"].forEach((ev) => document.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("over"); }));
 ["dragleave", "drop"].forEach((ev) => document.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
-document.addEventListener("drop", (e) => { if (e.dataTransfer?.files?.length) addFiles(e.dataTransfer.files); });
+document.addEventListener("drop", async (e) => {
+  const dt = e.dataTransfer; if (!dt?.files?.length) return;
+  const files = [...dt.files];
+  // Chrome / Edge give a file handle for dropped files too (lets "Replace the original" write back)
+  const items = [...dt.items].filter((i) => i.kind === "file");
+  const hs = items[0]?.getAsFileSystemHandle ? await Promise.all(items.map((i) => i.getAsFileSystemHandle().catch(() => null))) : [];
+  addFiles(files, hs.length === files.length ? hs.map((h) => (h?.kind === "file" ? h : null)) : []);
+});
 document.addEventListener("paste", (e) => {
   const files = [...(e.clipboardData?.items || [])].filter((i) => i.type.startsWith("image/")).map((i) => i.getAsFile()).filter(Boolean);
   if (files.length) addFiles(files.map((f, i) => new File([f], f.name && f.name !== "image.png" ? f.name : `pasted_${Date.now()}_${i}.png`, { type: f.type })));
@@ -1733,16 +1748,57 @@ $("#exportBtn").onclick = async () => {
   if (state.layer) commitLayer();
   btn.disabled = true; btn.textContent = "Rendering at full resolution…"; msg.className = "msg ok"; msg.textContent = "";
   try {
-    const o = exportOpts(), name = ($("#fname").value.trim() || stem()).replace(/[^\p{L}\p{N} ._()-]+/gu, "_");
+    const o = exportOpts(), it = state.queue[state.cur], replace = $("#replaceOrig").checked;
+    let name = ($("#fname").value.trim() || stem()).replace(/[^\p{L}\p{N} ._()-]+/gu, "_");
+    if (replace) {
+      const f = origFormat(it.name);
+      if (!f) throw new Error(`Can't write a .${(it.name.split(".").pop() || "").toLowerCase()} file. Untick "Replace the original" and save as JPG/PNG.`);
+      o.fmt = f; name = stem(it.name);
+    }
     const r = await produce({ base: state.base, mask: state.mask, adj: state.adj, scope: state.adjScope, sel: state.sel, acq: state.acq }, o);
-    const file = `${name}.${extOf(o.fmt)}`;
-    download(r.blob, file);
+    const file = replace ? it.name : `${name}.${extOf(o.fmt)}`;
+    let how = "downloaded";
+    if (replace) how = await writeBack(it, r.blob);
+    else download(r.blob, file);
     if (r.maskBlob) download(r.maskBlob, `${name}_mask.png`);
     if (o.wantJson) download(new Blob([JSON.stringify(meta(file, state.queue[state.cur].name, r, o, state.acq, state.adj, state.adjScope, state.log, [...state.chips]), null, 2)], { type: "application/json" }), `${name}.json`);
-    msg.textContent = `Saved ${file}: ${human(r.blob.size)} · ${r.w}×${r.h}` + (r.q != null ? ` · quality ${Math.round(r.q * 100)}` : "") + (o.limit && r.w < state.lastOut?.w ? " (resolution reduced to fit the limit)" : "");
+    msg.textContent = (how === "replaced" ? `Replaced the original ${file}: ` : how === "saved-as" ? `Saved over ${file} (chosen in the Save dialog): ` : replace ? `Your browser can't overwrite files, so ${file} was downloaded instead: ` : `Saved ${file}: `) + `${human(r.blob.size)} · ${r.w}×${r.h}` + (r.q != null ? ` · quality ${Math.round(r.q * 100)}` : "") + (o.limit && r.w < state.lastOut?.w ? " (resolution reduced to fit the limit)" : "");
   } catch (e) { console.error(e); msg.className = "msg bad"; msg.textContent = "Save failed: " + e.message; }
   finally { btn.disabled = false; btn.textContent = "Save image"; }
 };
+
+// ---- replace the original file
+const origFormat = (n) => ({ jpg: "jpeg", jpeg: "jpeg", jfif: "jpeg", png: "png", webp: "webp" })[(n.split(".").pop() || "").toLowerCase()] || null;
+/** Overwrite the original file: its handle (picker / drop / Open with), else a Save dialog, else a download. */
+async function writeBack(it, blob) {
+  let h = it.handle, how = "replaced";
+  if (!h && window.showSaveFilePicker) {
+    const ext = "." + (it.name.split(".").pop() || "png");
+    h = await window.showSaveFilePicker({ suggestedName: it.name, types: [{ description: "Image", accept: { [blob.type]: [ext] } }] });
+    how = "saved-as";
+  }
+  if (!h) { download(blob, it.name); return "downloaded"; }
+  if (h.queryPermission && (await h.queryPermission({ mode: "readwrite" })) !== "granted" &&
+      (await h.requestPermission({ mode: "readwrite" })) !== "granted") throw new Error("Permission to overwrite the file was not given.");
+  const w = await h.createWritable(); await w.write(blob); await w.close();
+  it.handle = h;
+  it.file = new File([blob], it.name, { type: blob.type });       // the queue now holds the saved version
+  URL.revokeObjectURL(it.url); it.url = URL.createObjectURL(blob); renderQueue();
+  return how;
+}
+function syncReplaceUI() {
+  const on = $("#replaceOrig").checked, it = state.queue[state.cur];
+  $("#fname").disabled = on; $("#fmt").disabled = on;
+  const note = $("#replaceNote");
+  if (!on || !it) { note.hidden = true; return; }
+  const f = origFormat(it.name);
+  note.hidden = false;
+  note.textContent = !f ? `“${it.name}” can't be written in its own format. Untick this to save as JPG/PNG.`
+    : it.handle ? `Will overwrite “${it.name}” (${f === "jpeg" ? "JPG" : f.toUpperCase()}) on your computer. Size limit and resolution still apply.`
+    : window.showSaveFilePicker ? `This image wasn't opened with file access, so a Save dialog opens on “${it.name}”: pick the original to overwrite it.`
+    : `This browser can't overwrite files: “${it.name}” will be downloaded with the same name.`;
+}
+$("#replaceOrig").addEventListener("change", syncReplaceUI);
 
 // ---- batch
 const MASK_SUFFIX = /([_-](mask|gt|groundtruth|label))$/i;
@@ -1798,7 +1854,7 @@ if ("launchQueue" in window) {
     if (!params.files?.length) return;
     const files = await Promise.all(params.files.map((h) => h.getFile()));
     const before = state.queue.length;
-    await addFiles(files);
+    await addFiles(files, params.files);
     if (state.cur !== before && state.queue[before]) await openItem(before); // jump to the newly opened image
   });
 }

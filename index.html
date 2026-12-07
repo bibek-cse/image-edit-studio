@@ -244,6 +244,8 @@
           </label>
         </div>
         <label>File name <input id="fname" type="text" spellcheck="false" /></label>
+        <label class="check small replace"><input id="replaceOrig" type="checkbox" /> <strong>Replace the original image</strong> (overwrite the file you opened, same name &amp; format)</label>
+        <p id="replaceNote" class="hint" hidden></p>
         <label class="check small"><input id="wantMask" type="checkbox" /> Also save the manipulation mask (PNG)</label>
         <label class="check small"><input id="wantJson" type="checkbox" /> Also save a JSON of all settings (for dataset labels)</label>
         <button id="exportBtn" class="primary" type="button">Save image</button>
