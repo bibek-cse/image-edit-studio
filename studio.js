@@ -826,45 +826,83 @@ function clipSel(r) {
 }
 function markMask(r) { const x = state.mask.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(r.x, r.y, r.w, r.h); }
 
-/** Fill the selection by interpolating its surroundings + matched texture noise. */
+/**
+ * Clean a region (e.g. an old signature) back to plain paper.
+ *  1. paper colour = the dominant light colour in and around the selection
+ *  2. frame lines inside the selection (box borders) are detected and kept:
+ *     only the paper inside the innermost frame is filled
+ *  3. the fill blends the paper colour seen around the fill area (ink, frame and
+ *     border colours are ignored) + a faint paper-like texture
+ * Returns the rectangle that was actually filled.
+ */
 function eraseFill(r, noiseAmt, color) {
-  const W = state.base.width, H = state.base.height, band = 5;
+  const W = state.base.width, H = state.base.height, band = 6;
   const ex = Math.max(0, r.x - band), ey = Math.max(0, r.y - band);
   const ew = Math.min(W, r.x + r.w + band) - ex, eh = Math.min(H, r.y + r.h + band) - ey;
   const x = ctx2(state.base), img = x.getImageData(ex, ey, ew, eh), d = img.data;
   const at = (xx, yy) => ((yy - ey) * ew + (xx - ex)) * 4;
-  const x0 = r.x, y0 = r.y, x1 = r.x + r.w, y1 = r.y + r.h;
-  const hasT = y0 > 0, hasB = y1 < H, hasL = x0 > 0, hasR = x1 < W;
-  const T = new Float32Array(r.w * 3), B = new Float32Array(r.w * 3), Lf = new Float32Array(r.h * 3), Rt = new Float32Array(r.h * 3);
-  let sum = 0, sum2 = 0, cnt = 0;
-  const acc = (arr, k, xx, yy) => { const i = at(xx, yy); for (let c = 0; c < 3; c++) arr[k * 3 + c] += d[i + c]; const Y = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; sum += Y; sum2 += Y * Y; cnt++; };
-  const nb = (lo, hi) => Math.max(1, hi - lo);
-  for (let i = 0; i < r.w; i++) {
-    const xx = x0 + i;
-    if (hasT) { const lo = Math.max(ey, y0 - band); for (let yy = lo; yy < y0; yy++) acc(T, i, xx, yy); for (let c = 0; c < 3; c++) T[i * 3 + c] /= nb(lo, y0); }
-    if (hasB) { const hi = Math.min(ey + eh, y1 + band); for (let yy = y1; yy < hi; yy++) acc(B, i, xx, yy); for (let c = 0; c < 3; c++) B[i * 3 + c] /= nb(y1, hi); }
+  const lum = (i) => 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+
+  // 1) paper colour: most common colour among the brightest 60 % of pixels
+  const ys = []; for (let i = 0; i < d.length; i += 16) ys.push(lum(i));
+  ys.sort((a, b) => a - b); const yCut = ys[Math.floor(ys.length * 0.4)] || 0;
+  const hist = new Map();
+  for (let i = 0; i < d.length; i += 8) {
+    if (lum(i) < yCut) continue;
+    const k = ((d[i] >> 3) << 10) | ((d[i + 1] >> 3) << 5) | (d[i + 2] >> 3);
+    hist.set(k, (hist.get(k) || 0) + 1);
   }
-  for (let j = 0; j < r.h; j++) {
-    const yy = y0 + j;
-    if (hasL) { const lo = Math.max(ex, x0 - band); for (let xx = lo; xx < x0; xx++) acc(Lf, j, xx, yy); for (let c = 0; c < 3; c++) Lf[j * 3 + c] /= nb(lo, x0); }
-    if (hasR) { const hi = Math.min(ex + ew, x1 + band); for (let xx = x1; xx < hi; xx++) acc(Rt, j, xx, yy); for (let c = 0; c < 3; c++) Rt[j * 3 + c] /= nb(x1, hi); }
+  let best = 0, bk = 0; for (const [k, n] of hist) if (n > best) { best = n; bk = k; }
+  const mode = [((bk >> 10) & 31) * 8 + 4, ((bk >> 5) & 31) * 8 + 4, (bk & 31) * 8 + 4];
+  const dist = (i, c) => Math.abs(d[i] - c[0]) + Math.abs(d[i + 1] - c[1]) + Math.abs(d[i + 2] - c[2]);
+  let ps = [0, 0, 0], pn = 0, s1 = 0, s2 = 0;
+  for (let i = 0; i < d.length; i += 4) if (dist(i, mode) < 30) { ps[0] += d[i]; ps[1] += d[i + 1]; ps[2] += d[i + 2]; pn++; const y = lum(i); s1 += y; s2 += y * y; }
+  const paper = pn ? ps.map((v) => v / pn) : mode;
+  const pstd = pn ? Math.sqrt(Math.max(0, s2 / pn - (s1 / pn) ** 2)) : 2;
+  const isPaper = (i) => dist(i, paper) < 36;
+
+  // 2) shrink to the inside of frame lines found in the outer 30 % of each side
+  let x0 = r.x, y0 = r.y, x1 = r.x + r.w, y1 = r.y + r.h;
+  if (!color) {
+    const colLine = (cx) => { let n = 0, t = 0; for (let yy = r.y + Math.floor(r.h * 0.15); yy < r.y + r.h * 0.85; yy++, t++) if (!isPaper(at(cx, yy))) n++; return t && n / t > 0.6; };
+    const rowLine = (cy) => { let n = 0, t = 0; for (let xx = r.x + Math.floor(r.w * 0.15); xx < r.x + r.w * 0.85; xx++, t++) if (!isPaper(at(xx, cy))) n++; return t && n / t > 0.6; };
+    const mx = Math.floor(r.w * 0.3), my = Math.floor(r.h * 0.3);
+    for (let c = r.x; c < r.x + mx; c++) if (colLine(c)) x0 = c + 2;
+    for (let c = r.x + r.w - 1; c >= r.x + r.w - mx; c--) if (colLine(c)) x1 = c - 1;
+    for (let c = r.y; c < r.y + my; c++) if (rowLine(c)) y0 = c + 2;
+    for (let c = r.y + r.h - 1; c >= r.y + r.h - my; c--) if (rowLine(c)) y1 = c - 1;
+    if (x1 - x0 < 4 || y1 - y0 < 4) { x0 = r.x; y0 = r.y; x1 = r.x + r.w; y1 = r.y + r.h; }
   }
-  [T, B].forEach((a) => blurArr(a, r.w, 1, 3, 3)); [Lf, Rt].forEach((a) => blurArr(a, r.h, 1, 3, 3));
-  const std = cnt ? Math.sqrt(Math.max(0, sum2 / cnt - (sum / cnt) ** 2)) : 0;
-  const nAmp = Math.min(std, 12) * noiseAmt, rng = mulberry32((Date.now() & 0xffff) + 7);
+  const fw = x1 - x0, fh = y1 - y0;
+
+  // 3) paper colour along each edge of the fill area (non-paper samples ignored)
+  const edge = (len, sample) => {
+    const a = new Float32Array(len * 3);
+    for (let k = 0; k < len; k++) {
+      let n = 0, acc = [0, 0, 0];
+      for (const i of sample(k)) if (i >= 0 && isPaper(i)) { acc[0] += d[i]; acc[1] += d[i + 1]; acc[2] += d[i + 2]; n++; }
+      for (let c = 0; c < 3; c++) a[k * 3 + c] = n ? acc[c] / n : paper[c];
+    }
+    return blurArr(a, len, 1, 6, 3);
+  };
+  const inside = (xx, yy) => (xx >= ex && xx < ex + ew && yy >= ey && yy < ey + eh ? at(xx, yy) : -1);
+  const ring = (fixed, horiz, dir) => (k) => { const o = []; for (let t = 1; t <= 4; t++) o.push(horiz ? inside(x0 + k, fixed + dir * t) : inside(fixed + dir * t, y0 + k)); return o; };
+  const T = edge(fw, ring(y0, true, -1)), B = edge(fw, ring(y1 - 1, true, 1));
+  const Lf = edge(fh, ring(x0, false, -1)), Rt = edge(fh, ring(x1 - 1, false, 1));
+
+  const nAmp = Math.min(pstd, 3.5) * noiseAmt, rng = mulberry32((Date.now() & 0xffff) + 7);
   const solid = color ? hexRgb(color) : null;
-  for (let j = 0; j < r.h; j++) for (let i = 0; i < r.w; i++) {
-    const o = at(x0 + i, y0 + j);
-    const n = gauss(rng) * nAmp;
+  for (let j = 0; j < fh; j++) for (let i = 0; i < fw; i++) {
+    const o = at(x0 + i, y0 + j), n = gauss(rng) * nAmp;
     if (solid) { for (let c = 0; c < 3; c++) d[o + c] = solid[c] + n; continue; }
-    const wl = hasL ? 1 / (i + 1) : 0, wr = hasR ? 1 / (r.w - i) : 0, wt = hasT ? 1 / (j + 1) : 0, wb = hasB ? 1 / (r.h - j) : 0;
-    const ws = wl + wr + wt + wb || 1;
+    const wl = 1 / (i + 1), wr = 1 / (fw - i), wt = 1 / (j + 1), wb = 1 / (fh - j), ws = wl + wr + wt + wb;
     for (let c = 0; c < 3; c++) {
       const v = (Lf[j * 3 + c] * wl + Rt[j * 3 + c] * wr + T[i * 3 + c] * wt + B[i * 3 + c] * wb) / ws;
       d[o + c] = v + n;
     }
   }
   x.putImageData(img, ex, ey);
+  return { x: x0, y: y0, w: fw, h: fh };
 }
 
 // =========================================================================
@@ -1189,8 +1227,8 @@ const needSel = () => { if (!state.sel) { toast("Drag on the image to select a r
 $("#eraseBtn").onclick = () => {
   if (!needSel()) return;
   pushHistory(); const r = clipSel(state.sel);
-  eraseFill(r, Number($("#fillNoise").value), null); markMask(r);
-  state.log.push({ op: "erase", rect: r }); baseChanged();
+  const f = eraseFill(r, Number($("#fillNoise").value), null); markMask(f);
+  state.log.push({ op: "erase", rect: f }); baseChanged();
 };
 $("#fillBtn").onclick = () => {
   if (!needSel()) return;
@@ -1331,7 +1369,14 @@ $("#padCancel").onclick = () => dlg.close();
 $("#drawBtn").onclick = openPad;
 $("#padUse").onclick = () => {
   if (!padState.strokes.length) return;
-  const r = padState.rect;
+  dlg.close();
+  document.activeElement?.blur(); // focus would return to "Draw signature…", and Enter would reopen the pad
+  let r = padState.rect;
+  if ($("#drawErase").checked) {
+    pushHistory(); const f = eraseFill(r, Number($("#fillNoise").value), null); markMask(f);
+    state.log.push({ op: "erase", rect: f }); state.basePrev = null;
+    r = f; // place the signature inside the cleaned paper area (inside the box frame)
+  }
   // Source area: the drawn strokes only (auto-fit) or the whole pad (keep as drawn)
   let src = { x: 0, y: 0, w: pad.width, h: pad.height };
   if ($("#drawFit").checked) {
@@ -1353,12 +1398,6 @@ $("#padUse").onclick = () => {
   // ink softness: tiny blur + slight opacity variation like real pen ink
   const soft = Number($("#penSoft").value) / 100;
   if (soft > 0) blurCanvas(out, (0.3 + soft * 1.2) * res);
-  dlg.close();
-  document.activeElement?.blur(); // focus would return to "Draw signature…", and Enter would reopen the pad
-  if ($("#drawErase").checked) {
-    pushHistory(); eraseFill(r, Number($("#fillNoise").value), null); markMask(r);
-    state.log.push({ op: "erase", rect: r }); state.basePrev = null;
-  }
   newLayer(out, box, "hand-drawn signature", "drawn");
   state.ly.opacity = Math.round(88 + (1 - soft) * 10);
   syncSliders("#layerSliders", LAYER, state.ly); render();
