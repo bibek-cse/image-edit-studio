@@ -773,7 +773,9 @@ function processLayer() {
 function drawLayer(x, s) {
   const L = state.layer; if (!L || !L.proc) return;
   if (L.cover) { // paper background over the whole selected region (hides the old signature)
-    const c = L.cover; x.save(); x.fillStyle = c.color; x.fillRect(c.x * s, c.y * s, c.w * s, c.h * s); x.restore();
+    const c = L.cover; x.save();
+    if (c.canvas) x.drawImage(c.canvas, c.x * s, c.y * s, c.w * s, c.h * s); else { x.fillStyle = c.color; x.fillRect(c.x * s, c.y * s, c.w * s, c.h * s); }
+    x.restore();
   }
   x.save();
   x.globalAlpha = state.ly.opacity / 100;
@@ -1300,6 +1302,7 @@ function openPad() {
   // internal resolution: at least the selection's pixel size, at least ~1600 px wide for smooth strokes
   const W = Math.round(Math.max(r.w, 1600)), H = Math.round(W / aspect);
   pad.width = W; pad.height = H;
+  syncPaper();
   padState.strokes = []; padState.cur = null;
   if (typeof dlg.showModal === "function") dlg.showModal(); else dlg.setAttribute("open", "");
   // keep the box fully visible on short screens
@@ -1374,14 +1377,50 @@ $("#padCancel").onclick = () => dlg.close();
 $("#drawBtn").onclick = openPad;
 // remember the pad options (default: draw on top, keep the original box untouched)
 // remember the pad options in this browser
-for (const id of ["drawFit", "drawMode", "padPaper"]) {
+for (const id of ["drawFit", "drawMode", "padPaper", "padPaperStyle"]) {
   const el = $("#" + id), v = LS.get("ies.pad." + id), isBox = el.type === "checkbox";
   if (v !== null) isBox ? (el.checked = v) : (el.value = v);
   el.addEventListener("input", () => LS.set("ies.pad." + id, isBox ? el.checked : el.value));
   el.addEventListener("change", () => LS.set("ies.pad." + id, isBox ? el.checked : el.value));
 }
-const syncPaper = () => $(".padwrap").style.setProperty("--paper", $("#padPaper").value);
-$("#padPaper").addEventListener("input", syncPaper); syncPaper();
+// ---- paper background for "Drawing with its paper background"
+// "Card stripes" reproduces the ID-card background: warm off-white with fine horizontal
+// stripes whose spacing scales with the image (≈ 5.6 px on a 1216-px card, ≈ 14.7 px on 3171 px)
+let padTexture = null;
+function paperCanvas(w, h, imgW) {
+  w = Math.max(1, Math.round(w)); h = Math.max(1, Math.round(h));
+  const c = mk(w, h), x = ctx2(c), style = $("#padPaperStyle").value, base = hexRgb($("#padPaper").value);
+  if (style === "texture" && padTexture) {
+    x.fillStyle = x.createPattern(padTexture, "repeat"); x.fillRect(0, 0, w, h); return c;
+  }
+  if (style === "flat" || style === "texture") { x.fillStyle = $("#padPaper").value; x.fillRect(0, 0, w, h); return c; }
+  const period = Math.max(2.2, imgW * 0.00465), k = (2 * Math.PI) / period;
+  const rng = mulberry32(911), mott = noiseField(w, h, Math.max(8, w / 5), rng), fine = noiseField(w, h, Math.max(1.5, period * 0.6), rng);
+  const img = x.createImageData(w, h), d = img.data;
+  for (let y = 0; y < h; y++) {
+    const st = Math.sin(y * k) * 5.2 + Math.sin(y * k * 2 + 1.3) * 1.2;  // stripes (+ a little harmonic)
+    for (let xx = 0; xx < w; xx++) {
+      const p = y * w + xx, i = p * 4, v = st + mott[p] * 2.4 + fine[p] * 1.4;
+      d[i] = base[0] + v; d[i + 1] = base[1] + v * 1.05; d[i + 2] = base[2] + v * 1.1; d[i + 3] = 255;
+    }
+  }
+  x.putImageData(img, 0, 0); return c;
+}
+function syncPaper() {
+  const wrap = $(".padwrap");
+  if (!state.base || !padState.rect) { wrap.style.backgroundImage = ""; wrap.style.setProperty("--paper", $("#padPaper").value); return; }
+  const r = padState.rect, k = Math.min(1, 900 / r.w); // preview at the selection's own scale
+  wrap.style.backgroundImage = `url(${paperCanvas(r.w * k, r.h * k, state.base.width * k).toDataURL()})`;
+}
+$("#padPaper").addEventListener("input", syncPaper);
+$("#padPaperStyle").addEventListener("change", () => {
+  if ($("#padPaperStyle").value === "texture" && !padTexture) $("#padTexInput").click(); else syncPaper();
+});
+$("#padTexInput").onchange = async (e) => {
+  const f = e.target.files[0]; e.target.value = "";
+  if (f) padTexture = await blobToCanvas(f); else if (!padTexture) $("#padPaperStyle").value = "stripes";
+  syncPaper();
+};
 $("#padUse").onclick = () => {
   if (!padState.strokes.length) return;
   dlg.close();
@@ -1418,7 +1457,7 @@ $("#padUse").onclick = () => {
     // exactly what the drawing box shows: the whole selection becomes the pad's paper colour
     // (fixed, hides the old signature) and the ink on top is a movable layer
     newLayer(out, box, "hand-drawn signature", "drawn");
-    state.layer.cover = { x: sel.x, y: sel.y, w: sel.w, h: sel.h, color: $("#padPaper").value };
+    state.layer.cover = { x: sel.x, y: sel.y, w: sel.w, h: sel.h, color: $("#padPaper").value, canvas: paperCanvas(sel.w, sel.h, state.base.width) };
     $("#lyBlend").value = "source-over"; state.ly.opacity = 100;
     syncSliders("#layerSliders", LAYER, state.ly); render();
     toast("Selected area replaced with the drawing's paper, signature on top. Press Enter to apply.");
