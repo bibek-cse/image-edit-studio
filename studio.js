@@ -1089,6 +1089,12 @@ document.addEventListener("keydown", (e) => {
     if (t === state.sel) { syncSelInputs(); drawOverlay(); } else render();
   }
   if (e.key === "Enter" && state.layer && state.tab === "replace") { e.preventDefault(); commitLayer(); }
+  // D = draw a signature into the current selection
+  if ((e.key === "d" || e.key === "D") && !e.ctrlKey && !e.metaKey && !e.altKey && state.sel && editTabs()) {
+    e.preventDefault();
+    if (state.tab !== "replace") setTab("replace");
+    openPad();
+  }
   if (e.key === "Escape") { if (state.layer) discardLayer(); else { state.sel = null; syncSelInputs(); drawOverlay(); } }
 });
 
