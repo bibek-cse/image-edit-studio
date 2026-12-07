@@ -140,3 +140,5 @@ details.grp summary .dot { display: inline-block; width: 7px; height: 7px; borde
 .ink.on { box-shadow: 0 0 0 2px var(--accent); }
 .drawfoot .btnrow { margin: 0; }
 kbd { font: 600 .72em ui-monospace, monospace; padding: 0 5px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; background: var(--soft); color: var(--ink); }
+.drawopts { display: flex; flex-direction: column; gap: 2px; }
+.drawopts label { margin: 0; }

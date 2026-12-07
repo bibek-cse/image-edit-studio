@@ -282,7 +282,10 @@
         <label class="small inline">Ink softness <input id="penSoft" type="range" min="0" max="100" value="25" /></label>
       </div>
       <div class="drawfoot">
-        <label class="check small"><input id="drawErase" type="checkbox" checked /> Erase the old signature first</label>
+        <div class="drawopts">
+          <label class="check small"><input id="drawFit" type="checkbox" checked /> Fit signature to the box</label>
+          <label class="check small"><input id="drawErase" type="checkbox" checked /> Erase the old signature first</label>
+        </div>
         <div class="btnrow">
           <button id="padUndo" class="ghost small" type="button">↶ Undo stroke</button>
           <button id="padClear" class="ghost small" type="button">Clear</button>
