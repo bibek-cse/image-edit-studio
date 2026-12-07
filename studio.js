@@ -772,6 +772,9 @@ function processLayer() {
 }
 function drawLayer(x, s) {
   const L = state.layer; if (!L || !L.proc) return;
+  if (L.cover) { // paper background over the whole selected region (hides the old signature)
+    const c = L.cover; x.save(); x.fillStyle = c.color; x.fillRect(c.x * s, c.y * s, c.w * s, c.h * s); x.restore();
+  }
   x.save();
   x.globalAlpha = state.ly.opacity / 100;
   x.globalCompositeOperation = $("#lyBlend").value;
@@ -810,6 +813,7 @@ function commitLayer() {
     mx.save(); mx.fillStyle = "#fff"; mx.translate(L.x + L.w / 2, L.y + L.h / 2); mx.rotate(state.ly.rot * DEG);
     mx.fillRect(-L.w / 2, -L.h / 2, L.w, L.h); mx.restore();
   }
+  if (L.cover) { mx.fillStyle = "#fff"; mx.fillRect(L.cover.x, L.cover.y, L.cover.w, L.cover.h); }
   state.log.push({ op: L.kind === "copy" ? "copy-move" : L.kind === "drawn" ? "draw-signature" : "paste", source: L.name, rect: roundRect(L), rotation: state.ly.rot, blend: $("#lyBlend").value, opacity: state.ly.opacity, white_removal: state.ly.white });
   discardLayer(false);
   baseChanged();
@@ -1411,14 +1415,13 @@ $("#padUse").onclick = () => {
   const soft = Number($("#penSoft").value) / 100;
   if (soft > 0) blurCanvas(out, (0.3 + soft * 1.2) * res);
   if (mode === "paper") {
-    // exactly what the drawing box shows: ink on the pad's paper colour, filling the selection
-    const full = mk(sel.w * res, sel.h * res), fx = full.getContext("2d");
-    fx.fillStyle = $("#padPaper").value; fx.fillRect(0, 0, full.width, full.height);
-    fx.drawImage(out, (box.x - sel.x) * res, (box.y - sel.y) * res);
-    newLayer(full, { x: sel.x, y: sel.y, w: sel.w, h: sel.h }, "hand-drawn signature", "drawn");
+    // exactly what the drawing box shows: the whole selection becomes the pad's paper colour
+    // (fixed, hides the old signature) and the ink on top is a movable layer
+    newLayer(out, box, "hand-drawn signature", "drawn");
+    state.layer.cover = { x: sel.x, y: sel.y, w: sel.w, h: sel.h, color: $("#padPaper").value };
     $("#lyBlend").value = "source-over"; state.ly.opacity = 100;
     syncSliders("#layerSliders", LAYER, state.ly); render();
-    toast("Signature placed as drawn, with its paper background. Press Enter to apply.");
+    toast("Selected area replaced with the drawing's paper, signature on top. Press Enter to apply.");
     return;
   }
   newLayer(out, box, "hand-drawn signature", "drawn");
