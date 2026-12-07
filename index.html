@@ -120,7 +120,7 @@
         <div class="btngrid">
           <button id="eraseBtn" class="ghost small" type="button" title="Fill the selection by blending its surroundings">Erase (fill from surroundings)</button>
           <button id="importBtn" class="ghost small accent" type="button" title="Place another image, e.g. a new signature, into the selection">Import image into selection…</button>
-          <button id="drawBtn" class="ghost small accent" type="button" title="Draw a new signature by hand (or tap inside the selection)">✍ Draw signature…</button>
+          <button id="drawBtn" class="ghost small accent" type="button" title="Draw a new signature by hand (shortcut: D, or tap inside the selection)">✍ Draw signature… <kbd>D</kbd></button>
           <button id="copyBtn" class="ghost small" type="button" title="Copy this region as a movable layer">Copy region as layer</button>
           <button id="fillBtn" class="ghost small" type="button">Fill with colour</button>
           <button id="cropBtn" class="ghost small" type="button">Crop image to selection</button>
@@ -131,7 +131,7 @@
           <label>Texture noise <input id="fillNoise" type="range" min="0" max="2" step="0.05" value="1" /></label>
         </div>
         <input id="importInput" type="file" accept="image/*" hidden />
-        <p class="hint">Tip: select the signature box, then <strong>tap inside it</strong> to draw a replacement signature.</p>
+        <p class="hint">Tip: select the signature box, then <strong>tap inside it</strong> or press <kbd>D</kbd> to draw a replacement signature.</p>
 
         <div id="layerPanel" class="layerpanel" hidden>
           <h3>Floating layer <span class="opt">drag to move · corners to resize · arrow keys nudge</span></h3>
