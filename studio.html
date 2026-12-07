@@ -111,6 +111,7 @@
         <div class="btngrid">
           <button id="eraseBtn" class="ghost small" type="button" title="Fill the selection by blending its surroundings">Erase (fill from surroundings)</button>
           <button id="importBtn" class="ghost small accent" type="button" title="Place another image, e.g. a new signature, into the selection">Import image into selection…</button>
+          <button id="drawBtn" class="ghost small accent" type="button" title="Draw a new signature by hand (or tap inside the selection)">✍ Draw signature…</button>
           <button id="copyBtn" class="ghost small" type="button" title="Copy this region as a movable layer">Copy region as layer</button>
           <button id="fillBtn" class="ghost small" type="button">Fill with colour</button>
           <button id="cropBtn" class="ghost small" type="button">Crop image to selection</button>
@@ -121,6 +122,7 @@
           <label>Texture noise <input id="fillNoise" type="range" min="0" max="2" step="0.05" value="1" /></label>
         </div>
         <input id="importInput" type="file" accept="image/*" hidden />
+        <p class="hint">Tip: select the signature box, then <strong>tap inside it</strong> to draw a replacement signature.</p>
 
         <div id="layerPanel" class="layerpanel" hidden>
           <h3>Floating layer <span class="opt">drag to move · corners to resize · arrow keys nudge</span></h3>
@@ -248,6 +250,39 @@
       </div>
     </aside>
   </main>
+
+
+  <!-- ===================== DRAW SIGNATURE ===================== -->
+  <dialog id="drawDlg" class="drawdlg">
+    <form method="dialog" class="drawform">
+      <header class="drawhead">
+        <h3>✍ Draw signature</h3>
+        <span class="opt">mouse, finger or stylus · the box has the same shape as your selection</span>
+      </header>
+      <div class="padwrap"><canvas id="pad"></canvas><div class="padline" aria-hidden="true"></div></div>
+      <div class="drawtools">
+        <div class="inks" id="inks">
+          <button type="button" data-c="#1b2a7a" class="ink on" style="--c:#1b2a7a" title="Blue ball-pen"></button>
+          <button type="button" data-c="#0b0b0f" class="ink" style="--c:#0b0b0f" title="Black"></button>
+          <button type="button" data-c="#14389c" class="ink" style="--c:#14389c" title="Royal blue gel"></button>
+          <button type="button" data-c="#5a1f2b" class="ink" style="--c:#5a1f2b" title="Maroon"></button>
+          <input id="inkCustom" type="color" value="#1b2a7a" title="Custom ink" />
+        </div>
+        <label class="small inline">Pen <input id="penW" type="range" min="1" max="14" step="0.5" value="5" /></label>
+        <label class="small inline">Speed thinning <input id="penV" type="range" min="0" max="100" value="55" /></label>
+        <label class="small inline">Ink softness <input id="penSoft" type="range" min="0" max="100" value="25" /></label>
+      </div>
+      <div class="drawfoot">
+        <label class="check small"><input id="drawErase" type="checkbox" checked /> Erase the old signature first</label>
+        <div class="btnrow">
+          <button id="padUndo" class="ghost small" type="button">↶ Undo stroke</button>
+          <button id="padClear" class="ghost small" type="button">Clear</button>
+          <button id="padCancel" class="ghost small" type="button">Cancel</button>
+          <button id="padUse" class="primary slim" type="button">Use signature</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
 
   <script type="module" src="studio.js"></script>
 </body>

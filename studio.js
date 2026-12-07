@@ -796,6 +796,7 @@ function fitRectInto(srcW, srcH, r, pad = 0.06) {
 function newLayer(src, rect, name, kind) {
   state.layer = { src, proc: null, ...rect, name, kind };
   if (kind === "copy") { state.ly.white = 0; state.ly.lblur = 0; $("#lyBlend").value = "source-over"; }
+  else if (kind === "drawn") { Object.assign(state.ly, defaults(LAYER), { white: 0 }); $("#lyBlend").value = "multiply"; }
   else { state.ly.white = LAYER.find((i) => i.k === "white").d; $("#lyBlend").value = "multiply"; }
   syncSliders("#layerSliders", LAYER, state.ly);
   processLayer();
@@ -816,7 +817,7 @@ function commitLayer() {
     mx.save(); mx.fillStyle = "#fff"; mx.translate(L.x + L.w / 2, L.y + L.h / 2); mx.rotate(state.ly.rot * DEG);
     mx.fillRect(-L.w / 2, -L.h / 2, L.w, L.h); mx.restore();
   }
-  state.log.push({ op: L.kind === "copy" ? "copy-move" : "paste", source: L.name, rect: roundRect(L), rotation: state.ly.rot, blend: $("#lyBlend").value, opacity: state.ly.opacity, white_removal: state.ly.white });
+  state.log.push({ op: L.kind === "copy" ? "copy-move" : L.kind === "drawn" ? "draw-signature" : "paste", source: L.name, rect: roundRect(L), rotation: state.ly.rot, blend: $("#lyBlend").value, opacity: state.ly.opacity, white_removal: state.ly.white });
   discardLayer(false);
   baseChanged();
   toast("Layer applied to the image.");
@@ -1062,6 +1063,11 @@ overlay.addEventListener("pointermove", (e) => {
 });
 overlay.addEventListener("pointerup", () => {
   if (!drag) return;
+  // a tap (no movement) inside the selection on the replace tab opens the signature pad
+  if (drag.target === "sel" && drag.mode === "move" && state.tab === "replace" && !state.layer &&
+      Math.abs(state.sel.x - drag.o.x) < 1 && Math.abs(state.sel.y - drag.o.y) < 1) {
+    drag = null; openPad(); return;
+  }
   if (drag.target === "sel") {
     state.sel = state.sel && state.sel.w > 3 && state.sel.h > 3 ? clipSel(state.sel) : null;
     syncSelInputs(); drawOverlay(); setStatus();
@@ -1072,7 +1078,7 @@ overlay.addEventListener("pointerup", () => {
 
 // ---- keyboard
 document.addEventListener("keydown", (e) => {
-  if (!state.base) return;
+  if (!state.base || document.querySelector("#drawDlg")?.open) return;
   const tag = (e.target.tagName || "").toLowerCase();
   const typing = tag === "input" || tag === "textarea" || tag === "select";
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !typing) { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
@@ -1237,6 +1243,110 @@ function holdButton(btn, key) {
   btn.addEventListener("pointerdown", on); ["pointerup", "pointerleave", "pointercancel"].forEach((ev) => btn.addEventListener(ev, off));
 }
 $("#undoBtn").onclick = undo; $("#redoBtn").onclick = redo;
+
+// ---- draw signature pad
+const dlg = $("#drawDlg"), pad = $("#pad");
+const padState = { strokes: [], cur: null, ink: "#1b2a7a", rect: null };
+function openPad() {
+  if (!state.base) return;
+  if (!state.sel) return toast("Select the signature box first (drag on the image), then tap inside it.");
+  if (state.layer) return toast("Apply or discard the current layer first.");
+  const r = clipSel(state.sel); padState.rect = r;
+  const aspect = clamp(r.w / r.h, 1.2, 8);
+  // internal resolution: at least the selection's pixel size, at least ~1600 px wide for smooth strokes
+  const W = Math.round(Math.max(r.w, 1600)), H = Math.round(W / aspect);
+  pad.width = W; pad.height = H;
+  padState.strokes = []; padState.cur = null;
+  if (typeof dlg.showModal === "function") dlg.showModal(); else dlg.setAttribute("open", "");
+  // keep the box fully visible on short screens
+  const maxH = window.innerHeight * 0.55;
+  pad.style.maxHeight = maxH + "px"; pad.style.width = Math.min(dlg.clientWidth - 34, maxH * aspect) + "px";
+  pad.style.margin = "0 auto";
+  drawPad();
+}
+function penWidth(p, base, vk) {
+  const pr = p.pt === "pen" && p.pr > 0 ? 0.35 + p.pr * 1.1 : 1;
+  const sp = 1 / (1 + p.v * vk);           // faster strokes → thinner
+  return base * pr * clamp(sp, 0.35, 1.25);
+}
+/** Render strokes onto ctx; k scales pad coords to target pixels. */
+function renderStrokes(x, strokes, k) {
+  const base = Number($("#penW").value) * (pad.width / 900), vk = Number($("#penV").value) / 100 * 1.6;
+  x.lineCap = "round"; x.lineJoin = "round";
+  for (const st of strokes) {
+    const pts = st.pts; if (!pts.length) continue;
+    x.strokeStyle = st.ink; x.fillStyle = st.ink;
+    if (pts.length === 1) { x.beginPath(); x.arc(pts[0].x * k, pts[0].y * k, (penWidth(pts[0], base, vk) * k) / 2, 0, 7); x.fill(); continue; }
+    let w = penWidth(pts[0], base, vk);
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i];
+      const m0 = i === 1 ? a : { x: (pts[i - 2].x + a.x) / 2, y: (pts[i - 2].y + a.y) / 2 };
+      const m1 = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      w = w * 0.6 + penWidth(b, base, vk) * 0.4;                 // smooth width changes
+      x.lineWidth = Math.max(0.6, w * k);
+      x.beginPath(); x.moveTo(m0.x * k, m0.y * k); x.quadraticCurveTo(a.x * k, a.y * k, m1.x * k, m1.y * k); x.stroke();
+    }
+    const l = pts[pts.length - 1], p2 = pts[pts.length - 2];
+    x.beginPath(); x.moveTo((l.x + p2.x) / 2 * k, (l.y + p2.y) / 2 * k); x.lineTo(l.x * k, l.y * k); x.stroke();
+  }
+}
+function drawPad() {
+  const x = pad.getContext("2d"); x.clearRect(0, 0, pad.width, pad.height);
+  renderStrokes(x, padState.cur ? [...padState.strokes, padState.cur] : padState.strokes, 1);
+}
+function padPt(e, prev) {
+  const r = pad.getBoundingClientRect();
+  const p = { x: ((e.clientX - r.left) / r.width) * pad.width, y: ((e.clientY - r.top) / r.height) * pad.height, t: e.timeStamp, pr: e.pressure, pt: e.pointerType, v: 0 };
+  if (prev) { const dt = Math.max(1, p.t - prev.t); p.v = prev.v * 0.6 + (Math.hypot(p.x - prev.x, p.y - prev.y) / dt) * (900 / pad.width) * 0.4; }
+  return p;
+}
+pad.addEventListener("pointerdown", (e) => {
+  e.preventDefault(); pad.setPointerCapture(e.pointerId);
+  padState.cur = { ink: padState.ink, pts: [padPt(e)] }; drawPad();
+});
+pad.addEventListener("pointermove", (e) => {
+  if (!padState.cur) return;
+  const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+  for (const ev of evs.length ? evs : [e]) {
+    const pts = padState.cur.pts, prev = pts[pts.length - 1], p = padPt(ev, prev);
+    if (Math.hypot(p.x - prev.x, p.y - prev.y) > 0.8) pts.push(p);
+  }
+  drawPad();
+});
+["pointerup", "pointercancel"].forEach((ev) => pad.addEventListener(ev, () => {
+  if (padState.cur) { padState.strokes.push(padState.cur); padState.cur = null; drawPad(); }
+}));
+$$("#inks .ink").forEach((b) => (b.onclick = () => {
+  padState.ink = b.dataset.c; $("#inkCustom").value = b.dataset.c;
+  $$("#inks .ink").forEach((o) => o.classList.toggle("on", o === b));
+}));
+$("#inkCustom").oninput = () => { padState.ink = $("#inkCustom").value; $$("#inks .ink").forEach((o) => o.classList.remove("on")); };
+["#penW", "#penV"].forEach((id) => ($(id).oninput = drawPad));
+$("#padUndo").onclick = () => { padState.strokes.pop(); drawPad(); };
+$("#padClear").onclick = () => { padState.strokes = []; drawPad(); };
+$("#padCancel").onclick = () => dlg.close();
+$("#drawBtn").onclick = openPad;
+$("#padUse").onclick = () => {
+  if (!padState.strokes.length) return;
+  const r = padState.rect;
+  // fit the pad (same aspect as the selection) into the selection
+  const box = fitRectInto(pad.width, pad.height, r, 0);
+  const f = Math.min(1, (box.w * 2) / pad.width);   // up to 2x the selection's pixel density
+  const out = mk(pad.width * f, pad.height * f);
+  const ox = out.getContext("2d"); renderStrokes(ox, padState.strokes, out.width / pad.width);
+  // ink softness: tiny blur + slight opacity variation like real pen ink
+  const soft = Number($("#penSoft").value) / 100;
+  if (soft > 0) blurCanvas(out, (0.3 + soft * 1.2) * (out.width / box.w));
+  dlg.close();
+  if ($("#drawErase").checked) {
+    pushHistory(); eraseFill(r, Number($("#fillNoise").value), null); markMask(r);
+    state.log.push({ op: "erase", rect: r }); state.basePrev = null;
+  }
+  newLayer(out, box, "hand-drawn signature", "drawn");
+  state.ly.opacity = Math.round(88 + (1 - soft) * 10);
+  syncSliders("#layerSliders", LAYER, state.ly); render();
+  toast("Drawn signature placed. Move/resize it if needed, then press Apply (Enter).");
+};
 
 // ---- capture tab
 const chipBox = $("#chips");
