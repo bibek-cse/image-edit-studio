@@ -5,7 +5,7 @@
 //  - cache-first for versioned CDN libraries (JSZip) so batch ZIP works offline
 //  - receives images shared from other apps (Android / ChromeOS share sheet)
 // ---------------------------------------------------------------------------
-const VERSION = "v1";
+const VERSION = "v2";
 const CORE = `core-${VERSION}`;
 const LIBS = `libs-${VERSION}`;
 const INBOX = "share-inbox";
@@ -38,7 +38,8 @@ self.addEventListener("fetch", (e) => {
   if (url.origin === location.origin) {
     e.respondWith((async () => {
       try {
-        const res = await fetch(req);
+        // "no-cache": always ask the server, so a new version is used right after it is published
+        const res = await fetch(req, { cache: "no-cache" });
         if (res.ok && res.type === "basic") (await caches.open(CORE)).put(req, res.clone());
         return res;
       } catch {
