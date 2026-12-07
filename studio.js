@@ -1271,24 +1271,26 @@ function penWidth(p, base, vk) {
   return base * pr * clamp(sp, 0.35, 1.25);
 }
 /** Render strokes onto ctx; k scales pad coords to target pixels. */
-function renderStrokes(x, strokes, k) {
+/** k = geometry scale, wk = pen-width scale, (ox, oy) = offset in pad coords. */
+function renderStrokes(x, strokes, k, wk = k, ox = 0, oy = 0) {
   const base = Number($("#penW").value) * (pad.width / 900), vk = Number($("#penV").value) / 100 * 1.6;
   x.lineCap = "round"; x.lineJoin = "round";
   for (const st of strokes) {
     const pts = st.pts; if (!pts.length) continue;
     x.strokeStyle = st.ink; x.fillStyle = st.ink;
-    if (pts.length === 1) { x.beginPath(); x.arc(pts[0].x * k, pts[0].y * k, (penWidth(pts[0], base, vk) * k) / 2, 0, 7); x.fill(); continue; }
+    const X = (p) => (p.x + ox) * k, Y = (p) => (p.y + oy) * k;
+    if (pts.length === 1) { x.beginPath(); x.arc(X(pts[0]), Y(pts[0]), (penWidth(pts[0], base, vk) * wk) / 2, 0, 7); x.fill(); continue; }
     let w = penWidth(pts[0], base, vk);
     for (let i = 1; i < pts.length; i++) {
       const a = pts[i - 1], b = pts[i];
       const m0 = i === 1 ? a : { x: (pts[i - 2].x + a.x) / 2, y: (pts[i - 2].y + a.y) / 2 };
       const m1 = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
       w = w * 0.6 + penWidth(b, base, vk) * 0.4;                 // smooth width changes
-      x.lineWidth = Math.max(0.6, w * k);
-      x.beginPath(); x.moveTo(m0.x * k, m0.y * k); x.quadraticCurveTo(a.x * k, a.y * k, m1.x * k, m1.y * k); x.stroke();
+      x.lineWidth = Math.max(0.6, w * wk);
+      x.beginPath(); x.moveTo(X(m0), Y(m0)); x.quadraticCurveTo(X(a), Y(a), X(m1), Y(m1)); x.stroke();
     }
-    const l = pts[pts.length - 1], p2 = pts[pts.length - 2];
-    x.beginPath(); x.moveTo((l.x + p2.x) / 2 * k, (l.y + p2.y) / 2 * k); x.lineTo(l.x * k, l.y * k); x.stroke();
+    const l = pts[pts.length - 1], p2 = pts[pts.length - 2], lm = { x: (l.x + p2.x) / 2, y: (l.y + p2.y) / 2 };
+    x.beginPath(); x.moveTo(X(lm), Y(lm)); x.lineTo(X(l), Y(l)); x.stroke();
   }
 }
 function drawPad() {
@@ -1330,14 +1332,27 @@ $("#drawBtn").onclick = openPad;
 $("#padUse").onclick = () => {
   if (!padState.strokes.length) return;
   const r = padState.rect;
-  // fit the pad (same aspect as the selection) into the selection
-  const box = fitRectInto(pad.width, pad.height, r, 0);
-  const f = Math.min(1, (box.w * 2) / pad.width);   // up to 2x the selection's pixel density
-  const out = mk(pad.width * f, pad.height * f);
-  const ox = out.getContext("2d"); renderStrokes(ox, padState.strokes, out.width / pad.width);
+  // Source area: the drawn strokes only (auto-fit) or the whole pad (keep as drawn)
+  let src = { x: 0, y: 0, w: pad.width, h: pad.height };
+  if ($("#drawFit").checked) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const st of padState.strokes) for (const p of st.pts) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); }
+    const m = Number($("#penW").value) * (pad.width / 900) * 1.2 + 2;   // room for the pen width
+    src = { x: x0 - m, y: y0 - m, w: Math.max(8, x1 - x0 + 2 * m), h: Math.max(8, y1 - y0 + 2 * m) };
+  }
+  // fill the selection (8% breathing room when auto-fitting), keep the drawing's aspect ratio
+  const box = fitRectInto(src.w, src.h, r, $("#drawFit").checked ? 0.08 : 0);
+  const res = Math.min(2, 3000 / box.w);                       // render at up to 2x the box's pixel size
+  const out = mk(box.w * res, box.h * res);
+  const g = out.width / src.w;                                  // geometry: stretch the strokes to fill
+  // pen thickness follows the box, not the enlargement (a small scribble scaled up stays a pen line),
+  // with a gentle boost so it does not look hairline
+  const enlarge = Math.max(1, (box.w / src.w) / (r.w / pad.width));
+  const wk = (r.w / pad.width) * res * Math.pow(enlarge, 0.35);
+  renderStrokes(out.getContext("2d"), padState.strokes, g, wk, -src.x, -src.y);
   // ink softness: tiny blur + slight opacity variation like real pen ink
   const soft = Number($("#penSoft").value) / 100;
-  if (soft > 0) blurCanvas(out, (0.3 + soft * 1.2) * (out.width / box.w));
+  if (soft > 0) blurCanvas(out, (0.3 + soft * 1.2) * res);
   dlg.close();
   document.activeElement?.blur(); // focus would return to "Draw signature…", and Enter would reopen the pad
   if ($("#drawErase").checked) {
