@@ -251,3 +251,10 @@ button, .ghost {
 }
 .colab-btn:hover { border-color: #f9ab00; }
 .colab-btn .co { font-weight: 800; font-size: .8rem; letter-spacing: -.04em; color: #f9ab00; }
+
+/* page switch: Image Editing | AI Generation */
+.pageswitch { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 3px; background: var(--soft); gap: 2px; }
+.pageswitch a { padding: 6px 14px; border-radius: 999px; color: var(--muted); text-decoration: none; font-size: .88rem; font-weight: 600; white-space: nowrap; }
+.pageswitch a:hover { color: var(--ink); }
+.pageswitch a.on { background: var(--accent); color: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.15); pointer-events: none; }
+@media (max-width: 640px) { .topbar { flex-wrap: wrap; gap: 10px; } .pageswitch a { padding: 5px 10px; font-size: .8rem; } }
