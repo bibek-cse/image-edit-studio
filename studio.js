@@ -773,7 +773,9 @@ function processLayer() {
 function drawLayer(x, s) {
   const L = state.layer; if (!L || !L.proc) return;
   if (L.cover) { // paper background over the whole selected region (hides the old signature)
-    const c = L.cover; x.save(); x.fillStyle = c.color; x.fillRect(c.x * s, c.y * s, c.w * s, c.h * s); x.restore();
+    const c = L.cover; x.save();
+    if (c.canvas) x.drawImage(c.canvas, c.x * s, c.y * s, c.w * s, c.h * s); else { x.fillStyle = c.color; x.fillRect(c.x * s, c.y * s, c.w * s, c.h * s); }
+    x.restore();
   }
   x.save();
   x.globalAlpha = state.ly.opacity / 100;
@@ -1289,9 +1291,12 @@ function holdButton(btn, key) {
 $("#undoBtn").onclick = undo; $("#redoBtn").onclick = redo;
 
 // ---- default signature box
-// IndicDocID cards (1216 x 874): signature area at x 42, y 679, w 322, h 96.
+// Measured on the CVPR Lab card template (3171 x 2280): the paper inside the signature box's
+// frame is x 115, y 1774, 829 x 244 (= 44, 680, 318 x 94 on a 1216 x 874 card).
 // Stored as fractions of the image so it scales to any resolution; can be changed from the UI.
-const SIGBOX_DEFAULT = { x: 42 / 1216, y: 679 / 874, w: 322 / 1216, h: 96 / 874 };
+const SIGBOX_DEFAULT = { x: 115 / 3171, y: 1774 / 2280, w: 829 / 3171, h: 244 / 2280 };
+// the blank signature box cut from the same template, used as the paper behind a drawn signature
+const sigBlank = new Image(); sigBlank.src = "assets/sigbox-blank.png";
 const sigBoxFrac = () => LS.get("ies.sigbox") || SIGBOX_DEFAULT;
 function sigBoxFor(W, H) { const f = sigBoxFrac(); return { x: f.x * W, y: f.y * H, w: f.w * W, h: f.h * H }; }
 function selectSigBox() { if (!state.base) return; state.sel = clipSel(sigBoxFor(state.base.width, state.base.height)); syncSelInputs(); drawOverlay(); setStatus(); }
@@ -1387,17 +1392,31 @@ $("#sigBoxSave").onclick = () => {
   LS.set("ies.sigbox", { x: r.x / W, y: r.y / H, w: r.w / W, h: r.h / H });
   toast(`Default signature box saved: ${Math.round(r.x)}, ${Math.round(r.y)}, ${Math.round(r.w)} × ${Math.round(r.h)} (scales with image size).`);
 };
-$("#sigBoxReset").onclick = () => { try { localStorage.removeItem("ies.sigbox"); } catch {} selectSigBox(); toast("Default signature box reset to 42, 679, 322 × 96 (for 1216 × 874 cards)."); };
+$("#sigBoxReset").onclick = () => { try { localStorage.removeItem("ies.sigbox"); } catch {} selectSigBox(); toast("Default signature box reset to the card template's box (44, 680, 318 × 94 on 1216 × 874 cards)."); };
 // remember the pad options (default: draw on top, keep the original box untouched)
 // remember the pad options in this browser
-for (const id of ["drawFit", "drawMode", "padPaper"]) {
+for (const id of ["drawFit", "drawMode", "padPaper", "padPaperStyle"]) {
   const el = $("#" + id), v = LS.get("ies.pad." + id), isBox = el.type === "checkbox";
   if (v !== null) isBox ? (el.checked = v) : (el.value = v);
   el.addEventListener("input", () => LS.set("ies.pad." + id, isBox ? el.checked : el.value));
   el.addEventListener("change", () => LS.set("ies.pad." + id, isBox ? el.checked : el.value));
 }
-const syncPaper = () => $(".padwrap").style.setProperty("--paper", $("#padPaper").value);
-$("#padPaper").addEventListener("input", syncPaper); syncPaper();
+const useTemplatePaper = () => $("#padPaperStyle").value === "template" && sigBlank.complete && sigBlank.naturalWidth > 0;
+function syncPaper() {
+  const w = $(".padwrap");
+  w.style.setProperty("--paper", $("#padPaper").value);
+  w.style.backgroundImage = $("#padPaperStyle").value === "template" ? `url(${sigBlank.src})` : "";
+  $("#padPaper").hidden = $("#padPaperStyle").value === "template";
+}
+/** The paper that replaces the selected region (w x h image pixels). */
+function paperCanvas(w, h) {
+  const c = mk(w, h), x = c.getContext("2d");
+  if (useTemplatePaper()) { x.imageSmoothingQuality = "high"; x.drawImage(sigBlank, 0, 0, c.width, c.height); }
+  else { x.fillStyle = $("#padPaper").value; x.fillRect(0, 0, c.width, c.height); }
+  return c;
+}
+["#padPaper", "#padPaperStyle"].forEach((id) => $(id).addEventListener("input", syncPaper));
+$("#padPaperStyle").addEventListener("change", syncPaper); syncPaper();
 $("#padUse").onclick = () => {
   if (!padState.strokes.length) return;
   dlg.close();
@@ -1434,7 +1453,7 @@ $("#padUse").onclick = () => {
     // exactly what the drawing box shows: the whole selection becomes the pad's paper colour
     // (fixed, hides the old signature) and the ink on top is a movable layer
     newLayer(out, box, "hand-drawn signature", "drawn");
-    state.layer.cover = { x: sel.x, y: sel.y, w: sel.w, h: sel.h, color: $("#padPaper").value };
+    state.layer.cover = { x: sel.x, y: sel.y, w: sel.w, h: sel.h, color: $("#padPaper").value, canvas: paperCanvas(sel.w, sel.h) };
     $("#lyBlend").value = "source-over"; state.ly.opacity = 100;
     syncSliders("#layerSliders", LAYER, state.ly); render();
     toast("Selected area replaced with the drawing's paper, signature on top. Press Enter to apply.");

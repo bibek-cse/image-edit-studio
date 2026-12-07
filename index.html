@@ -131,7 +131,7 @@
           <label>Texture noise <input id="fillNoise" type="range" min="0" max="2" step="0.05" value="1" /></label>
         </div>
         <input id="importInput" type="file" accept="image/*" hidden />
-        <p class="hint">The <strong>signature box</strong> is selected automatically on every card (42, 679, 322 × 96 on a 1216 × 874 card, scaled for other sizes). <strong>Tap inside it</strong> or press <kbd>D</kbd> to draw a replacement signature that fills the box.</p>
+        <p class="hint">The <strong>signature box</strong> is selected automatically on every card (taken from the card template: 44, 680, 318 × 94 on a 1216 × 874 card, scaled for other sizes). <strong>Tap inside it</strong> or press <kbd>D</kbd> to draw a replacement signature that fills the box.</p>
         <div class="btnrow">
           <button id="sigBoxBtn" class="ghost small" type="button">Select signature box</button>
           <button id="sigBoxSave" class="ghost small" type="button" title="Use the current selection as the default signature box for every card">Save selection as default box</button>
@@ -285,7 +285,13 @@
         <label class="small inline">Pen <input id="penW" type="range" min="1" max="14" step="0.5" value="5" /></label>
         <label class="small inline">Speed thinning <input id="penV" type="range" min="0" max="100" value="55" /></label>
         <label class="small inline">Ink softness <input id="penSoft" type="range" min="0" max="100" value="25" /></label>
-        <label class="small inline" title="Background colour of the drawing box, used when the drawing replaces the selected area">Paper <input id="padPaper" type="color" value="#f4f1ec" /></label>
+        <label class="small inline" title="Background used when the drawing replaces the selected area">Paper
+          <select id="padPaperStyle" class="inline-sel">
+            <option value="template" selected>Blank box from the card template</option>
+            <option value="flat">Flat colour</option>
+          </select>
+          <input id="padPaper" type="color" value="#f4f1ec" title="Flat paper colour" />
+        </label>
       </div>
       <div class="drawfoot">
         <div class="drawopts">
