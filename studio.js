@@ -835,7 +835,7 @@ function markMask(r) { const x = state.mask.getContext("2d"); x.fillStyle = "#ff
  *     border colours are ignored) + a faint paper-like texture
  * Returns the rectangle that was actually filled.
  */
-function eraseFill(r, noiseAmt, color) {
+function eraseFill(r, noiseAmt, color, measureOnly = false) {
   const W = state.base.width, H = state.base.height, band = 6;
   const ex = Math.max(0, r.x - band), ey = Math.max(0, r.y - band);
   const ew = Math.min(W, r.x + r.w + band) - ex, eh = Math.min(H, r.y + r.h + band) - ey;
@@ -874,6 +874,7 @@ function eraseFill(r, noiseAmt, color) {
     if (x1 - x0 < 4 || y1 - y0 < 4) { x0 = r.x; y0 = r.y; x1 = r.x + r.w; y1 = r.y + r.h; }
   }
   const fw = x1 - x0, fh = y1 - y0;
+  if (measureOnly) return { x: x0, y: y0, w: fw, h: fh }; // just find the paper area inside the frame
 
   // 3) paper colour along each edge of the fill area (non-paper samples ignored)
   const edge = (len, sample) => {
@@ -1367,16 +1368,27 @@ $("#padUndo").onclick = () => { padState.strokes.pop(); drawPad(); };
 $("#padClear").onclick = () => { padState.strokes = []; drawPad(); };
 $("#padCancel").onclick = () => dlg.close();
 $("#drawBtn").onclick = openPad;
+// remember the pad options (default: draw on top, keep the original box untouched)
+// remember the pad options in this browser
+for (const id of ["drawFit", "drawMode", "padPaper"]) {
+  const el = $("#" + id), v = LS.get("ies.pad." + id), isBox = el.type === "checkbox";
+  if (v !== null) isBox ? (el.checked = v) : (el.value = v);
+  el.addEventListener("input", () => LS.set("ies.pad." + id, isBox ? el.checked : el.value));
+  el.addEventListener("change", () => LS.set("ies.pad." + id, isBox ? el.checked : el.value));
+}
+const syncPaper = () => $(".padwrap").style.setProperty("--paper", $("#padPaper").value);
+$("#padPaper").addEventListener("input", syncPaper); syncPaper();
 $("#padUse").onclick = () => {
   if (!padState.strokes.length) return;
   dlg.close();
   document.activeElement?.blur(); // focus would return to "Draw signature…", and Enter would reopen the pad
   let r = padState.rect;
-  if ($("#drawErase").checked) {
+  const mode = $("#drawMode").value, sel = r;
+  if (mode === "erase") {
     pushHistory(); const f = eraseFill(r, Number($("#fillNoise").value), null); markMask(f);
     state.log.push({ op: "erase", rect: f }); state.basePrev = null;
     r = f; // place the signature inside the cleaned paper area (inside the box frame)
-  }
+  } else if (mode === "top") r = eraseFill(r, 0, null, true); // nothing is changed: only measure the paper area inside the frame
   // Source area: the drawn strokes only (auto-fit) or the whole pad (keep as drawn)
   let src = { x: 0, y: 0, w: pad.width, h: pad.height };
   if ($("#drawFit").checked) {
@@ -1398,10 +1410,21 @@ $("#padUse").onclick = () => {
   // ink softness: tiny blur + slight opacity variation like real pen ink
   const soft = Number($("#penSoft").value) / 100;
   if (soft > 0) blurCanvas(out, (0.3 + soft * 1.2) * res);
+  if (mode === "paper") {
+    // exactly what the drawing box shows: ink on the pad's paper colour, filling the selection
+    const full = mk(sel.w * res, sel.h * res), fx = full.getContext("2d");
+    fx.fillStyle = $("#padPaper").value; fx.fillRect(0, 0, full.width, full.height);
+    fx.drawImage(out, (box.x - sel.x) * res, (box.y - sel.y) * res);
+    newLayer(full, { x: sel.x, y: sel.y, w: sel.w, h: sel.h }, "hand-drawn signature", "drawn");
+    $("#lyBlend").value = "source-over"; state.ly.opacity = 100;
+    syncSliders("#layerSliders", LAYER, state.ly); render();
+    toast("Signature placed as drawn, with its paper background. Press Enter to apply.");
+    return;
+  }
   newLayer(out, box, "hand-drawn signature", "drawn");
   state.ly.opacity = Math.round(88 + (1 - soft) * 10);
   syncSliders("#layerSliders", LAYER, state.ly); render();
-  toast("Drawn signature placed. Move/resize it if needed, then press Apply (Enter).");
+  toast("Signature placed on top of the original. Move/resize it if needed, then press Enter to apply.");
 };
 
 // ---- capture tab
